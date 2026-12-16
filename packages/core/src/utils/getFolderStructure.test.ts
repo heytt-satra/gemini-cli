@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsPromises from 'node:fs/promises';
+import { rmdirSync } from 'node:fs';
 import * as os from 'node:os';
 import { getFolderStructure } from './getFolderStructure.js';
 import { FileDiscoveryService } from '../services/fileDiscoveryService.js';
 import * as path from 'node:path';
 import { GEMINI_DIR } from './paths.js';
 import { GEMINI_IGNORE_FILE_NAME } from 'src/config/constants.js';
+import { debugLogger } from './debugLogger.js';
 
 describe('getFolderStructure', () => {
   let testRootDir: string;
@@ -35,7 +37,30 @@ describe('getFolderStructure', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await fsPromises.rm(testRootDir, { recursive: true, force: true });
+  });
+
+  it('does not warn if a subdirectory disappears during the scan', async () => {
+    const lockDir = path.join(testRootDir, GEMINI_DIR, 'projects.json.lock');
+    await fsPromises.mkdir(lockDir, { recursive: true });
+    await createTestFile('readme.md');
+    const fileService = new FileDiscoveryService(testRootDir);
+    fileService.shouldIgnoreDirectory = (directory) => {
+      if (directory === lockDir) {
+        rmdirSync(lockDir);
+      }
+      return false;
+    };
+    const warn = vi.spyOn(debugLogger, 'warn');
+
+    const structure = await getFolderStructure(testRootDir, { fileService });
+
+    await expect(fsPromises.stat(lockDir)).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(structure).toContain('readme.md');
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('should return basic folder structure', async () => {
