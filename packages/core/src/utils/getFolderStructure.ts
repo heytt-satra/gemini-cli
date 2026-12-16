@@ -111,6 +111,14 @@ async function readFullStructure(
       // Sort entries alphabetically by name for consistent processing order
       entries = rawEntries.sort((a, b) => a.name.localeCompare(b.name));
     } catch (error: unknown) {
+      // A directory can disappear after its parent was scanned.
+      if (
+        currentPath !== rootPath &&
+        isNodeError(error) &&
+        error.code === 'ENOENT'
+      ) {
+        continue;
+      }
       if (
         isNodeError(error) &&
         (error.code === 'EACCES' ||
@@ -123,7 +131,6 @@ async function readFullStructure(
         if (currentPath === rootPath && error.code === 'ENOENT') {
           return null; // Root directory itself not found
         }
-        // For other EACCES/ENOENT/EPERM on subdirectories, just skip them.
         continue;
       }
       throw error;
